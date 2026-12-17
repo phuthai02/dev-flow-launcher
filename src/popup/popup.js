@@ -33,12 +33,11 @@ const mergeRequestCount = document.querySelector("#merge-request-count");
 const branchCompare = document.querySelector("#branch-compare");
 const branchCompareList = document.querySelector("#branch-compare-list");
 const branchCompareCount = document.querySelector("#branch-compare-count");
-const flowSelect = document.querySelector("#flow-select");
+const flowList = document.querySelector("#flow-list");
 const flowNameInput = document.querySelector("#flow-name");
 const flowProjectSelect = document.querySelector("#flow-project");
 const flowProjectOptions = document.querySelector("#flow-project-options");
 const flowSteps = document.querySelector("#flow-steps");
-const flowRun = document.querySelector("#flow-run");
 let projects = [];
 let branches = [];
 let jobs = [];
@@ -93,7 +92,7 @@ const SEARCH_SELECT_CHANGE_EVENT = "search-select-change";
 
 projectSelect.addEventListener(SEARCH_SELECT_CHANGE_EVENT, loadBranches);
 flowProjectSelect.addEventListener(SEARCH_SELECT_CHANGE_EVENT, changeFlowProject);
-flowSelect.addEventListener("change", () => selectFlow(flowSelect.value));
+flowList.addEventListener("click", handleFlowListAction);
 flowNameInput.addEventListener("input", saveFlows);
 flowSteps.addEventListener("input", saveFlows);
 flowSteps.addEventListener(SEARCH_SELECT_CHANGE_EVENT, saveFlows);
@@ -140,7 +139,8 @@ document.querySelector("#open-jenkins").addEventListener("click", openJenkins);
 document.querySelector("#new-flow").addEventListener("click", newFlow);
 document.querySelector("#delete-flow").addEventListener("click", deleteFlow);
 document.querySelector("#add-flow-step").addEventListener("click", addFlowStep);
-document.querySelector("#run-flow").addEventListener("click", runFlow);
+document.querySelector("#save-flow").addEventListener("click", closeFlowEditor);
+document.querySelector("#close-flow-edit").addEventListener("click", closeFlowEditor);
 document.querySelector("#test-connections").addEventListener("click", testConnections);
 document.querySelector("#login-gitlab").addEventListener("click", () => login("gitlab"));
 document.querySelector("#login-jenkins").addEventListener("click", () => login("jenkins"));
@@ -162,7 +162,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes[FLOW_RUN_KEY]) {
     const wasRunning = latestFlowRun?.status === "running";
     const run = changes[FLOW_RUN_KEY].newValue;
-    renderFlowRun(run);
+    latestFlowRun = run ?? null;
+    renderFlowList();
     if (wasRunning && run?.status === "success") showStatus("Flow đã hoàn tất.", "success");
     if (wasRunning && run?.status === "error") showStatus(`Flow dừng: ${run.error}`, "error");
   }
@@ -175,11 +176,11 @@ async function init() {
   const settings = stored[STORAGE_KEY];
   const uiState = stored[UI_STATE_KEY];
   flows = normalizeFlows(stored[FLOW_KEY]);
-  renderFlowRun(stored[FLOW_RUN_KEY]);
+  latestFlowRun = stored[FLOW_RUN_KEY] ?? null;
   populateSettings(settings);
   restoreUiState(uiState);
   storedStateLoaded = true;
-  selectFlow(uiState?.flowId);
+  renderFlowList();
   await Promise.all([refreshAuthStatus(), refreshLastSync()]);
 
   if (!settings?.gitlabLoginUrl && !settings?.jenkinsLoginUrl) {
@@ -783,19 +784,149 @@ function flowLabel(flow) {
     || "Flow chưa đặt tên";
 }
 
-function renderFlowList() {
-  flowSelect.replaceChildren(...flows.map((flow) => new Option(flowLabel(flow), flow.id)));
-  flowSelect.value = currentFlow?.id ?? "";
+const FLOW_RUN_LABELS = { running: ["Đang chạy", "checking"], success: ["Hoàn tất", "clear"], error: ["Lỗi", "conflict"] };
+
+function flowElement(tagName, className, text = "") {
+  const element = document.createElement(tagName);
+  element.className = className;
+  element.textContent = text;
+  return element;
 }
 
-function selectFlow(id) {
-  currentFlow = flows.find((flow) => flow.id === id) ?? flows[0] ?? createFlow();
-  flowNameInput.value = currentFlow.name ?? "";
-  flowProjectSelect.value = flowProject(currentFlow)?.path_with_namespace ?? "";
-  renderFlowList();
-  renderFlowSteps(currentFlow.steps?.length ? currentFlow.steps : [{}]);
+function flowCardButton(action, label, flowId, variant = "") {
+  const button = flowElement("button", `btn small${variant ? ` ${variant}` : ""}`, label);
+  button.type = "button";
+  button.dataset.action = action;
+  button.dataset.flowId = flowId;
+  return button;
+}
+
+function describeFlowStep(step) {
+  const source = String(step.source ?? "").trim();
+  const target = String(step.target ?? "").trim();
+  const jobName = String(step.job ?? "").trim().split("/job/").at(-1);
+  if (source && jobName) return `Merge ${source} → ${target} rồi build ${jobName}`;
+  if (source) return `Merge ${source} → ${target}`;
+  if (jobName) return `Build ${jobName}`;
+  return "Bước chưa cấu hình";
+}
+
+// The last run only colours a configured step while that step is unchanged since the run.
+function flowStepRun(flow, step, index) {
+  const ran = latestFlowRun?.flowId === flow.id ? latestFlowRun.steps?.[index] : null;
+  const unchanged = ran
+    && ran.sourceBranch === String(step.source ?? "").trim()
+    && ran.targetBranch === String(step.target ?? "").trim()
+    && ran.jobPath === String(step.job ?? "").trim();
+  return unchanged ? ran : null;
+}
+
+function createFlowStage(flow, step, index) {
+  const ran = flowStepRun(flow, step, index);
+  const item = flowElement("li", `flow-stage ${ran?.status ?? "pending"}`);
+  const body = flowElement("div", "flow-stage-body");
+  const title = flowElement("strong", "flow-stage-title", describeFlowStep(step));
+  if (step.job) title.title = step.job;
+  body.append(title);
+  if (ran?.message) body.append(flowElement("span", "flow-stage-message", ran.message));
+  if (ran?.status === "error") {
+    const error = flowElement("div", "flow-stage-error");
+    error.append(flowElement("span", "", ran.error || "Bước này bị lỗi."));
+    const url = ran.failedAt === "merge" ? ran.mergeRequestUrl : ran.failedAt === "build" ? ran.buildUrl || ran.jobUrl : "";
+    if (url) {
+      const open = flowCardButton("open-url", ran.failedAt === "merge" ? "Mở merge request" : "Mở Jenkins", flow.id, "secondary");
+      open.dataset.url = url;
+      error.append(open);
+    }
+    body.append(error);
+  }
+  item.append(flowElement("span", "flow-stage-index", String(index + 1)), body);
+  return item;
+}
+
+function renderFlowList() {
+  if (!flows.length) {
+    flowList.replaceChildren(flowElement("p", "merge-request-empty", "Chưa có flow nào. Bấm Flow mới để tạo."));
+    return;
+  }
+  const running = latestFlowRun?.status === "running";
+  flowList.replaceChildren(...flows.map((flow) => {
+    const run = latestFlowRun?.flowId === flow.id ? latestFlowRun : null;
+    const main = flowElement("div", "flow-card-main");
+    const meta = flowElement("div", "flow-card-meta");
+    meta.append(flowElement(
+      "span",
+      "",
+      flowProject(flow)?.path_with_namespace ?? (flow.projectId ? `Project #${flow.projectId}` : "Chưa chọn project")
+    ));
+    if (run) {
+      const [label, tone] = FLOW_RUN_LABELS[run.status] ?? [run.status, "blocked"];
+      meta.append(flowElement("span", `merge-request-state ${tone}`, label), flowElement("span", "", formatBuildTime(run.startedAt)));
+    }
+    main.append(flowElement("strong", "flow-card-title", String(flow.name ?? "").trim() || "Flow chưa đặt tên"), meta);
+
+    const actions = flowElement("div", "flow-card-actions");
+    const runButton = flowCardButton("run", "Chạy", flow.id);
+    runButton.disabled = running;
+    if (running) runButton.title = "Đang có flow chạy";
+    actions.append(runButton, flowCardButton("edit", "Sửa", flow.id, "secondary"));
+    const header = flowElement("div", "flow-card-header");
+    header.append(main, actions);
+
+    const stages = flowElement("ol", "flow-stages");
+    (flow.steps ?? []).forEach((step, index) => stages.append(createFlowStage(flow, step, index)));
+    const card = flowElement("article", "flow-card");
+    card.append(header, stages);
+    // Errors before the first step (e.g. login) belong to no step.
+    if (run?.error && !(run.steps ?? []).some((step) => step.status === "error")) {
+      card.append(flowElement("p", "flow-card-error", run.error));
+    }
+    return card;
+  }));
+}
+
+function handleFlowListAction(event) {
+  const button = event.target.closest("button[data-flow-id]");
+  const flow = button && flows.find((item) => item.id === button.dataset.flowId);
+  if (!flow) return;
+  if (button.dataset.action === "open-url") {
+    openServiceUrl(button.dataset.url).catch((error) => showStatus(safeMessage(error), "error"));
+  } else if (button.dataset.action === "edit") {
+    openFlowEditor(flow);
+  } else {
+    runSavedFlow(flow, button);
+  }
+}
+
+function showFlowView(view) {
+  closeAllSearchOptions();
+  document.querySelector("#flow-list-view").classList.toggle("hidden", view !== "list");
+  document.querySelector("#flow-edit-view").classList.toggle("hidden", view !== "edit");
+}
+
+function openFlowEditor(flow, title = "Sửa flow") {
+  currentFlow = flow;
+  resetDeleteFlowButton();
+  document.querySelector("#flow-edit-title").textContent = title;
+  flowNameInput.value = flow.name ?? "";
+  flowProjectSelect.value = flowProject(flow)?.path_with_namespace ?? "";
+  renderFlowSteps(flow.steps?.length ? flow.steps : [{}]);
   loadFlowBranches();
-  persistUiState();
+  showFlowView("edit");
+}
+
+function closeFlowEditor() {
+  saveFlows();
+  const flow = currentFlow;
+  currentFlow = null;
+  // An untouched "Flow mới" should not clutter the list.
+  if (flow && !flow.name.trim() && !flow.projectId && flow.steps.every((step) => !step.source && !step.target && !step.job)) {
+    flows = flows.filter((item) => item !== flow);
+    saveFlows();
+  }
+  resetDeleteFlowButton();
+  renderFlowList();
+  showFlowView("list");
 }
 
 function changeFlowProject() {
@@ -822,8 +953,7 @@ async function loadFlowBranches() {
 }
 
 function newFlow() {
-  selectFlow(createFlow(currentFlow?.projectId ?? null).id);
-  saveFlows();
+  openFlowEditor(createFlow(), "Flow mới");
   flowNameInput.focus();
 }
 
@@ -834,10 +964,9 @@ function deleteFlow() {
     deleteFlowTimer = setTimeout(resetDeleteFlowButton, 3_000);
     return;
   }
-  resetDeleteFlowButton();
   flows = flows.filter((flow) => flow !== currentFlow);
-  selectFlow(flows[0]?.id);
-  saveFlows();
+  currentFlow = null;
+  closeFlowEditor();
 }
 
 function resetDeleteFlowButton() {
@@ -922,10 +1051,10 @@ function readFlowSteps() {
 }
 
 function saveFlows() {
-  if (!currentFlow) return;
-  currentFlow.name = flowNameInput.value;
-  currentFlow.steps = readFlowSteps();
-  renderFlowList();
+  if (currentFlow) {
+    currentFlow.name = flowNameInput.value;
+    currentFlow.steps = readFlowSteps();
+  }
   void chrome.storage.local.set({ [FLOW_KEY]: flows });
 }
 
@@ -946,88 +1075,34 @@ function removeFlowStep(event) {
   saveFlows();
 }
 
-async function runFlow() {
-  await runBusy(document.querySelector("#run-flow"), async () => {
-    const project = requireListedValue(
-      flowProjectSelect,
-      projects,
-      (item) => item.path_with_namespace,
-      "Project không tồn tại. Hãy chọn project trong danh sách."
-    );
-    if (String(project.id) !== String(currentFlow?.projectId)) {
-      throw new Error("Hãy chọn project trong danh sách để tải branch trước khi chạy.");
+async function runSavedFlow(flow, button) {
+  await runBusy(button, async () => {
+    if (!flow.projectId) throw new Error("Flow chưa chọn project. Bấm Sửa để chọn.");
+    const steps = flow.steps ?? [];
+    if (steps.some((step) => String(step.job ?? "").trim()) && !jobs.length) {
+      throw new Error("Đang tải danh sách Jenkins job, hãy thử lại sau vài giây.");
     }
-    const steps = [...flowSteps.querySelectorAll(".flow-step")].map((row, index) => {
-      const [source, target, job] = row.querySelectorAll("input");
-      const label = `Bước ${index + 1}`;
+    const branches = await sendMessage({ type: "GET_BRANCHES", projectId: flow.projectId });
+    const payload = steps.map((step, index) => {
+      const pick = (value, items, getLabel, what) => {
+        const text = String(value ?? "").trim();
+        const item = findListedValue(text, items, getLabel);
+        if (!item) throw new Error(`Bước ${index + 1}: ${text ? `${what} "${text}" không tồn tại.` : `thiếu ${what}.`}`);
+        return item;
+      };
       // Both branches empty = build-only step.
-      const merges = Boolean(source.value.trim() || target.value.trim());
-      const sourceBranch = merges
-        ? requireListedValue(source, flowBranches, (item) => item.name, `${label}: source branch không tồn tại.`)
-        : null;
-      const targetBranch = merges
-        ? requireListedValue(target, flowBranches, (item) => item.name, `${label}: target branch không tồn tại.`)
-        : null;
-      const buildJob = job.value.trim()
-        ? requireListedValue(job, jobs, (item) => item.path, `${label}: Jenkins job không tồn tại.`)
-        : null;
+      const merges = Boolean(String(step.source ?? "").trim() || String(step.target ?? "").trim());
+      const job = String(step.job ?? "").trim() ? pick(step.job, jobs, (item) => item.path, "Jenkins job") : null;
       return {
-        sourceBranch: sourceBranch?.name ?? "",
-        targetBranch: targetBranch?.name ?? "",
-        jobUrl: buildJob?.url ?? "",
-        jobPath: buildJob?.path ?? "",
+        sourceBranch: merges ? pick(step.source, branches, (item) => item.name, "source branch").name : "",
+        targetBranch: merges ? pick(step.target, branches, (item) => item.name, "target branch").name : "",
+        jobUrl: job?.url ?? "",
+        jobPath: job?.path ?? "",
       };
     });
-    await sendMessage({ type: "RUN_FLOW", projectId: project.id, name: flowLabel(currentFlow), steps });
+    await sendMessage({ type: "RUN_FLOW", flowId: flow.id, projectId: flow.projectId, name: flowLabel(flow), steps: payload });
     showStatus("Flow đang chạy nền, có thể đóng popup. Kết quả hiện ở đây và trên icon extension.", "success");
   }, 3_000);
-}
-
-const FLOW_RUN_LABELS = { running: ["Đang chạy", "checking"], success: ["Hoàn tất", "clear"], error: ["Lỗi", "conflict"] };
-
-function renderFlowRun(run) {
-  latestFlowRun = run ?? null;
-  flowRun.classList.toggle("hidden", !run);
-  if (!run) return;
-
-  const header = document.createElement("div");
-  header.className = "flow-run-header";
-  const title = document.createElement("h2");
-  title.textContent = `Lần chạy gần nhất · ${run.name || run.projectName}`;
-  const time = document.createElement("span");
-  time.className = "muted flow-run-time";
-  time.textContent = formatBuildTime(run.startedAt);
-  title.append(time);
-  const state = document.createElement("span");
-  const [label, tone] = FLOW_RUN_LABELS[run.status] ?? [run.status, "blocked"];
-  state.className = `merge-request-state ${tone}`;
-  state.textContent = label;
-  header.append(title, state);
-
-  const list = document.createElement("ol");
-  list.className = "flow-run-steps";
-  for (const step of run.steps ?? []) {
-    const item = document.createElement("li");
-    item.className = `flow-run-step ${step.status}`;
-    const name = document.createElement("strong");
-    name.textContent = [
-      step.sourceBranch && `${step.sourceBranch} → ${step.targetBranch}`,
-      step.jobPath && `build ${step.jobPath}`,
-    ].filter(Boolean).join(" · ");
-    const message = document.createElement("span");
-    message.textContent = step.message || (step.status === "pending" ? "Chưa chạy" : "");
-    item.append(name, message);
-    list.append(item);
-  }
-  flowRun.replaceChildren(header, list);
-
-  // Errors before the first step (e.g. login) are not attached to any step row.
-  if (run.error && !(run.steps ?? []).some((step) => step.status === "error")) {
-    const error = document.createElement("p");
-    error.className = "flow-run-error";
-    error.textContent = run.error;
-    flowRun.append(error);
-  }
 }
 
 function populateSettings(settings) {
@@ -1075,7 +1150,6 @@ function persistUiState() {
     targetBranch: targetSelect.value,
     jobUrl: job?.url ?? (jobSelect.value === lastPersistedUiState.jobValue ? lastPersistedUiState.jobUrl : null),
     jobValue: jobSelect.value,
-    flowId: currentFlow?.id ?? null,
     automaticMergeRequestTitle: lastAutomaticMergeRequestTitle,
     controls,
   };

@@ -264,7 +264,11 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 560px) {
   .grid.two { grid-template-columns: 1fr; }
 }
-.flow-panel { align-content: start; }
+.flow-view { align-content: start; }
+.flow-view-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.flow-view-header .btn { flex: 0 0 auto; }
+.actions-spacer { flex: 1; }
+.flow-list { display: grid; gap: 8px; }
 .flow-panel .panel-heading p { font-size: 12px; }
 .flow-steps { display: grid; gap: 8px; }
 .flow-steps:empty { display: none; }
@@ -275,15 +279,32 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
 }
 .flow-step-index { color: #657089; font-weight: 700; text-align: center; }
-.flow-run { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e6e9f0; }
-.flow-run-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.flow-run-header h2 { margin: 0; font-size: 14px; }
-.flow-run-time { margin-left: 8px; font-size: 12px; font-weight: 400; }
-.flow-run-steps { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.flow-run-step { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid #e1e5ed; border-radius: 8px; background: #fbfcfe; }
-.flow-run-step span { color: #657089; font-size: 12px; overflow-wrap: anywhere; }
-.flow-run-step.running { border-color: #8590ee; background: #f3f5ff; }
-.flow-run-step.success { border-color: #a6e3bf; background: #f3fbf6; }
-.flow-run-step.error { border-color: #f5b5ae; background: #fff6f5; }
-.flow-run-step.error span, .flow-run-error { color: #b42318; }
-.flow-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
+.flow-card { display: grid; gap: 10px; padding: 12px; border: 1px solid #e1e5ed; border-radius: 10px; background: #fbfcfe; }
+.flow-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.flow-card-main { display: grid; gap: 4px; min-width: 0; }
+.flow-card-title { color: #263653; overflow-wrap: anywhere; }
+.flow-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: #657089; font-size: 12px; }
+.flow-card-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+.flow-card-actions .btn:disabled[title] { cursor: not-allowed; }
+.flow-card-error { color: #b42318; font-size: 12px; }
+
+/* Stepper: not run = gray, running = sky blue, success = green, error = red. */
+.flow-stages { display: grid; margin: 0; padding: 0; list-style: none; }
+.flow-stages:empty { display: none; }
+.flow-stage { --stage: #94a3b8; --stage-bg: #f8fafc; --stage-border: #e2e8f0; position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding-bottom: 8px; }
+.flow-stage:last-child { padding-bottom: 0; }
+.flow-stage::before { content: ""; position: absolute; top: 24px; bottom: 0; left: 11px; width: 2px; background: #e2e8f0; }
+.flow-stage:last-child::before { display: none; }
+.flow-stage.success::before { background: #1f9d63; }
+.flow-stage.running { --stage: #0ea5e9; --stage-bg: #f0f9ff; --stage-border: #7dd3fc; }
+.flow-stage.success { --stage: #1f9d63; --stage-bg: #f0fbf4; --stage-border: #a6e3bf; }
+.flow-stage.error { --stage: #dc2626; --stage-bg: #fff5f4; --stage-border: #f5b5ae; }
+.flow-stage-index { position: relative; width: 24px; height: 24px; margin-top: 4px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--stage); font-size: 12px; font-weight: 700; }
+.flow-stage.running .flow-stage-index { animation: flow-stage-pulse 1.2s ease-in-out infinite; }
+.flow-stage-body { display: grid; gap: 3px; min-width: 0; padding: 7px 10px; border: 1px solid var(--stage-border); border-radius: 8px; background: var(--stage-bg); }
+.flow-stage-title { color: #263653; font-size: 13px; overflow-wrap: anywhere; }
+.flow-stage-message { color: #4c566d; font-size: 12px; overflow-wrap: anywhere; }
+.flow-stage-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #b42318; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.flow-stage-error .btn { flex: 0 0 auto; }
+@keyframes flow-stage-pulse { 50% { box-shadow: 0 0 0 5px rgba(14, 165, 233, 0.25); } }
+@media (prefers-reduced-motion: reduce) { .flow-stage.running .flow-stage-index { animation: none; } }

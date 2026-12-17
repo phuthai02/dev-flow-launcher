@@ -21,7 +21,7 @@ Chrome Extension (Manifest V3) giúp thao tác nhanh với GitLab và Jenkins:
 
 ## Flow
 
-Mỗi flow có tên, một project và danh sách bước. Dùng **Flow mới** để tạo thêm, chọn trong **Flow đã lưu** để chuyển, **Xóa flow** (bấm 2 lần) để xóa. Mọi thay đổi được lưu ngay.
+Tab Flow có hai màn. Màn danh sách hiện mỗi flow (tên, project) kèm nút **Chạy**, **Sửa** và các bước dạng stepper. Màn sửa (mở bằng **Sửa** hoặc **Flow mới**) để đặt tên, chọn project, thêm/xóa bước; thay đổi được lưu ngay, **Xóa flow** phải bấm 2 lần.
 
 Mỗi bước gồm source branch, target branch và Jenkins job. Để trống cả hai branch nếu bước đó chỉ build (ví dụ build dev trước rồi mới merge lên uat). **Thêm bước** tự điền source = target của bước trước.
 
@@ -32,7 +32,7 @@ Khi chạy, extension xử lý lần lượt từng bước trong service worker
 3. Merge. Nếu GitLab báo conflict hoặc không merge được, flow dừng và báo lỗi.
 4. Nếu bước có job: trigger build, theo dõi qua Jenkins queue tới khi build kết thúc. Build khác `SUCCESS` cũng làm flow dừng.
 
-Tiến trình hiển thị ở tab Flow. Icon extension hiện badge `…` khi đang chạy, `OK` khi xong, `ERR` khi lỗi. Nếu extension hoặc trình duyệt khởi động lại giữa chừng, flow được đánh dấu bị gián đoạn và phải chạy lại.
+Tiến trình hiển thị ngay trên các bước của flow: chưa chạy màu xám, đang chạy xanh da trời, thành công xanh lá, lỗi đỏ kèm dòng báo lỗi. Bước lỗi khi merge có nút **Mở merge request**, lỗi khi build có nút **Mở Jenkins**. Mỗi flow hiện kết quả của lần chạy gần nhất; bước nào bị sửa sau lần chạy đó quay về màu mặc định. Icon extension hiện badge `…` khi đang chạy, `OK` khi xong, `ERR` khi lỗi. Nếu extension hoặc trình duyệt khởi động lại giữa chừng, flow được đánh dấu bị gián đoạn và phải chạy lại.
 
 ## Chạy extension
 

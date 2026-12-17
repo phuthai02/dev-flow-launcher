@@ -115,35 +115,45 @@
         </section>
       </section>
 
-      <section id="flow-panel" class="card grid tab-panel flow-panel hidden" role="tabpanel">
-        <div class="panel-heading">
-          <h2>Flow merge &amp; build</h2>
-          <p class="muted">Mỗi bước merge source → target rồi build Jenkins job. Để trống branch nếu bước đó chỉ build. Flow chạy nền và dừng ngay khi merge hoặc build lỗi.</p>
-        </div>
-        <div class="flow-toolbar">
-          <label>Flow đã lưu
-            <select id="flow-select"></select>
-          </label>
-          <button id="new-flow" class="btn secondary" type="button">Flow mới</button>
-          <button id="delete-flow" class="btn danger" type="button">Xóa flow</button>
-        </div>
-        <div class="grid two">
-          <label>Tên flow
-            <input id="flow-name" autocomplete="off" placeholder="Ví dụ: oneinsight lên prod" />
-          </label>
-          <label>Project
-            <div class="search-select">
-              <input id="flow-project" autocomplete="off" placeholder="Đang tải…" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="flow-project-options" disabled />
-              <div id="flow-project-options" class="search-options hidden" role="listbox"></div>
+      <section id="flow-panel" class="card tab-panel flow-panel hidden" role="tabpanel">
+        <div id="flow-list-view" class="grid flow-view">
+          <div class="flow-view-header">
+            <div class="panel-heading">
+              <h2>Flow</h2>
+              <p class="muted">Chuỗi bước merge → build chạy nền, dừng ngay khi merge hoặc build lỗi.</p>
             </div>
-          </label>
+            <button id="new-flow" class="btn" type="button">Flow mới</button>
+          </div>
+          <div id="flow-list" class="flow-list" aria-live="polite"></div>
         </div>
-        <div id="flow-steps" class="flow-steps"></div>
-        <div class="actions">
-          <button id="add-flow-step" class="btn secondary" type="button">Thêm bước</button>
-          <button id="run-flow" class="btn" type="button">Chạy flow</button>
+
+        <div id="flow-edit-view" class="grid flow-view hidden">
+          <div class="flow-view-header">
+            <div class="panel-heading">
+              <h2 id="flow-edit-title">Sửa flow</h2>
+              <p class="muted">Để trống branch nếu bước đó chỉ build. Thay đổi được lưu tự động.</p>
+            </div>
+            <button id="close-flow-edit" class="btn secondary" type="button">← Danh sách</button>
+          </div>
+          <div class="grid two">
+            <label>Tên flow
+              <input id="flow-name" autocomplete="off" placeholder="Ví dụ: oneinsight lên prod" />
+            </label>
+            <label>Project
+              <div class="search-select">
+                <input id="flow-project" autocomplete="off" placeholder="Đang tải…" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="flow-project-options" disabled />
+                <div id="flow-project-options" class="search-options hidden" role="listbox"></div>
+              </div>
+            </label>
+          </div>
+          <div id="flow-steps" class="flow-steps"></div>
+          <div class="actions">
+            <button id="add-flow-step" class="btn secondary" type="button">Thêm bước</button>
+            <span class="actions-spacer"></span>
+            <button id="delete-flow" class="btn danger" type="button">Xóa flow</button>
+            <button id="save-flow" class="btn" type="button">Lưu</button>
+          </div>
         </div>
-        <section id="flow-run" class="flow-run hidden" aria-live="polite"></section>
       </section>
 
       <section id="settings-panel" class="tab-panel hidden" role="tabpanel">

@@ -114,7 +114,7 @@ async function handleMessage(message) {
     case "TRIGGER_BUILD":
       return triggerBuild(message.jobUrl, message.parameters);
     case "RUN_FLOW":
-      return startFlow(message.projectId, message.name, message.steps);
+      return startFlow(message.flowId, message.projectId, message.name, message.steps);
     default:
       throw new Error(`Yêu cầu ${message?.type || "không xác định"} không được hỗ trợ.`);
   }
@@ -865,11 +865,16 @@ function finishFlowRun(run, error = null) {
 async function markInterruptedFlowRun() {
   const run = (await chrome.storage.local.get(FLOW_RUN_KEY))[FLOW_RUN_KEY];
   if (run?.status !== "running") return;
-  for (const step of run.steps) if (step.status === "running") step.status = "error";
-  await finishFlowRun(run, "Flow bị gián đoạn do extension hoặc trình duyệt khởi động lại. Hãy kiểm tra GitLab/Jenkins rồi chạy lại.");
+  const message = "Flow bị gián đoạn do extension hoặc trình duyệt khởi động lại. Hãy kiểm tra GitLab/Jenkins rồi chạy lại.";
+  for (const step of run.steps) {
+    if (step.status !== "running") continue;
+    step.status = "error";
+    step.error = message;
+  }
+  await finishFlowRun(run, message);
 }
 
-async function startFlow(projectId, name, steps) {
+async function startFlow(flowId, projectId, name, steps) {
   await flowRecovery;
   if (flowRunning) throw new Error("Đang có flow chạy. Hãy chờ flow đó kết thúc.");
   flowRunning = true;
@@ -882,6 +887,7 @@ async function startFlow(projectId, name, steps) {
     }
     const run = {
       status: "running",
+      flowId: String(flowId ?? ""),
       projectId,
       name: String(name || projectId),
       startedAt: Date.now(),
@@ -912,6 +918,7 @@ async function runFlow(run) {
   };
   const join = (...parts) => parts.filter(Boolean).join(" ");
   let current = null;
+  let phase = "";
   let merged = "";
   try {
     await ensureAuthenticated("gitlab");
@@ -920,6 +927,7 @@ async function runFlow(run) {
       current = step;
       merged = "";
       if (step.sourceBranch) {
+        phase = "merge";
         await update(step, "running", "Đang merge…");
         merged = await mergeFlowStep(run.projectId, step);
       }
@@ -927,21 +935,26 @@ async function runFlow(run) {
         await update(step, "success", merged);
         continue;
       }
+      phase = "build";
       await update(step, "running", join(merged, "Đang đưa build vào Jenkins queue…"));
-      const built = await buildFlowStep(step.jobUrl, (progress) => update(step, "running", join(merged, progress)));
+      const built = await buildFlowStep(step, (progress) => update(step, "running", join(merged, progress)));
       await update(step, "success", join(merged, built));
     }
     await finishFlowRun(run);
   } catch (error) {
     if (current) {
+      // failedAt tells the popup whether to offer the merge request or the Jenkins build.
       current.status = "error";
-      current.message = join(merged, safeMessage(error));
+      current.failedAt = phase;
+      current.message = merged;
+      current.error = safeMessage(error);
     }
     await finishFlowRun(run, safeMessage(error));
   }
 }
 
-async function mergeFlowStep(projectId, { sourceBranch, targetBranch }) {
+async function mergeFlowStep(projectId, step) {
+  const { sourceBranch, targetBranch } = step;
   const comparison = await getBranchComparison(projectId, sourceBranch, targetBranch);
   if (!normalizeCommitResponse(comparison).length) return "Không có commit mới, bỏ qua merge.";
 
@@ -953,6 +966,7 @@ async function mergeFlowStep(projectId, { sourceBranch, targetBranch }) {
     targetBranch,
     title: `UPDATE_merge branch ${sourceBranch} to ${targetBranch}`,
   });
+  step.mergeRequestUrl = mergeRequest.web_url ?? "";
   // Throws when GitLab reports conflict / not mergeable, which stops the flow.
   let result = await mergeMergeRequest(projectId, mergeRequest.iid);
   const deadline = Date.now() + MERGE_STATUS_TIMEOUT_MS;
@@ -965,8 +979,8 @@ async function mergeFlowStep(projectId, { sourceBranch, targetBranch }) {
   return `Đã merge !${mergeRequest.iid}.`;
 }
 
-async function buildFlowStep(jobUrl, report) {
-  const { queueUrl } = await triggerBuild(jobUrl, "");
+async function buildFlowStep(step, report) {
+  const { queueUrl } = await triggerBuild(step.jobUrl, "");
   if (!queueUrl) throw new Error("Jenkins không trả về queue URL nên không theo dõi được build.");
   const { jenkinsUrl } = await getSettings("jenkins");
   const queueApiUrl = `${assertSameOrigin(new URL(queueUrl, jenkinsUrl).toString(), jenkinsUrl).replace(/\/+$/, "")}/api/json`;
@@ -991,7 +1005,8 @@ async function buildFlowStep(jobUrl, report) {
         await report("Đang chờ trong Jenkins queue…");
         continue;
       }
-      buildApiUrl = `${assertSameOrigin(data.executable.url, jenkinsUrl).replace(/\/+$/, "")}/api/json?tree=number,result,building`;
+      step.buildUrl = assertSameOrigin(data.executable.url, jenkinsUrl).replace(/\/+$/, "");
+      buildApiUrl = `${step.buildUrl}/api/json?tree=number,result,building`;
       await report(`Đang build #${data.executable.number}…`);
       continue;
     }
