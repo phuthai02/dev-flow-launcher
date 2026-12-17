@@ -264,3 +264,26 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 560px) {
   .grid.two { grid-template-columns: 1fr; }
 }
+.flow-panel { align-content: start; }
+.flow-panel .panel-heading p { font-size: 12px; }
+.flow-steps { display: grid; gap: 8px; }
+.flow-steps:empty { display: none; }
+.flow-step {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.flow-step-index { color: #657089; font-weight: 700; text-align: center; }
+.flow-run { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e6e9f0; }
+.flow-run-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.flow-run-header h2 { margin: 0; font-size: 14px; }
+.flow-run-time { margin-left: 8px; font-size: 12px; font-weight: 400; }
+.flow-run-steps { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.flow-run-step { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid #e1e5ed; border-radius: 8px; background: #fbfcfe; }
+.flow-run-step span { color: #657089; font-size: 12px; overflow-wrap: anywhere; }
+.flow-run-step.running { border-color: #8590ee; background: #f3f5ff; }
+.flow-run-step.success { border-color: #a6e3bf; background: #f3fbf6; }
+.flow-run-step.error { border-color: #f5b5ae; background: #fff6f5; }
+.flow-run-step.error span, .flow-run-error { color: #b42318; }
+.flow-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }

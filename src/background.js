@@ -1,7 +1,9 @@
 import {
   AUTH_KEY,
+  FLOW_RUN_KEY,
   STORAGE_KEY,
   SYNC_KEY,
+  assertFlowSteps,
   assertMergeFlow,
   assertSameOrigin,
   createActionGuard,
@@ -24,6 +26,12 @@ const mergeRequestCommitCache = new Map();
 const AUTOMATIC_LOGIN_COOLDOWN_MS = 120_000;
 const MERGE_STATUS_POLL_MS = 1_500;
 const MERGE_STATUS_TIMEOUT_MS = 30_000;
+const FLOW_BUILD_POLL_MS = 5_000;
+const FLOW_BUILD_TIMEOUT_MS = 60 * 60_000;
+const FLOW_BADGES = { running: ["…", "#4854c7"], success: ["OK", "#1f9d63"], error: ["ERR", "#b42318"] };
+let flowRunning = false;
+// A new service worker instance means the previous run's in-memory loop is gone.
+const flowRecovery = markInterruptedFlowRun().catch(() => {});
 
 chrome.runtime.onInstalled.addListener(restrictStorageAccess);
 chrome.runtime.onStartup.addListener(restrictStorageAccess);
@@ -105,6 +113,8 @@ async function handleMessage(message) {
       return getJenkinsStageView(message.jobUrl);
     case "TRIGGER_BUILD":
       return triggerBuild(message.jobUrl, message.parameters);
+    case "RUN_FLOW":
+      return startFlow(message.projectId, message.name, message.steps);
     default:
       throw new Error(`Yêu cầu ${message?.type || "không xác định"} không được hỗ trợ.`);
   }
@@ -830,6 +840,166 @@ async function triggerBuild(jobUrl, parametersText) {
     });
     return { queued: true, queueUrl: result.location };
   });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function saveFlowRun(run) {
+  const [text, color] = FLOW_BADGES[run.status];
+  await Promise.all([
+    chrome.storage.local.set({ [FLOW_RUN_KEY]: run }),
+    chrome.action.setBadgeBackgroundColor({ color }),
+    chrome.action.setBadgeText({ text }),
+  ]);
+}
+
+function finishFlowRun(run, error = null) {
+  run.status = error ? "error" : "success";
+  run.error = error;
+  run.finishedAt = Date.now();
+  return saveFlowRun(run);
+}
+
+async function markInterruptedFlowRun() {
+  const run = (await chrome.storage.local.get(FLOW_RUN_KEY))[FLOW_RUN_KEY];
+  if (run?.status !== "running") return;
+  for (const step of run.steps) if (step.status === "running") step.status = "error";
+  await finishFlowRun(run, "Flow bị gián đoạn do extension hoặc trình duyệt khởi động lại. Hãy kiểm tra GitLab/Jenkins rồi chạy lại.");
+}
+
+async function startFlow(projectId, name, steps) {
+  await flowRecovery;
+  if (flowRunning) throw new Error("Đang có flow chạy. Hãy chờ flow đó kết thúc.");
+  flowRunning = true;
+  try {
+    if (!projectId) throw new Error("Thiếu project để chạy flow.");
+    assertFlowSteps(steps);
+    if (steps.some((step) => step.jobUrl)) {
+      const { jenkinsUrl } = await getSettings("jenkins");
+      for (const step of steps) if (step.jobUrl) assertSameOrigin(step.jobUrl, jenkinsUrl);
+    }
+    const run = {
+      status: "running",
+      projectId,
+      name: String(name || projectId),
+      startedAt: Date.now(),
+      steps: steps.map((step) => ({
+        sourceBranch: String(step.sourceBranch ?? ""),
+        targetBranch: String(step.targetBranch ?? ""),
+        jobUrl: String(step.jobUrl ?? ""),
+        jobPath: String(step.jobPath ?? ""),
+        status: "pending",
+        message: "",
+      })),
+    };
+    await saveFlowRun(run);
+    // Not awaited: the popup may close while builds run for minutes; progress goes to storage.
+    void runFlow(run).finally(() => { flowRunning = false; });
+    return { started: true };
+  } catch (error) {
+    flowRunning = false;
+    throw error;
+  }
+}
+
+async function runFlow(run) {
+  const update = (step, status, message) => {
+    step.status = status;
+    step.message = message;
+    return saveFlowRun(run);
+  };
+  const join = (...parts) => parts.filter(Boolean).join(" ");
+  let current = null;
+  let merged = "";
+  try {
+    await ensureAuthenticated("gitlab");
+    if (run.steps.some((step) => step.jobUrl)) await ensureAuthenticated("jenkins");
+    for (const step of run.steps) {
+      current = step;
+      merged = "";
+      if (step.sourceBranch) {
+        await update(step, "running", "Đang merge…");
+        merged = await mergeFlowStep(run.projectId, step);
+      }
+      if (!step.jobUrl) {
+        await update(step, "success", merged);
+        continue;
+      }
+      await update(step, "running", join(merged, "Đang đưa build vào Jenkins queue…"));
+      const built = await buildFlowStep(step.jobUrl, (progress) => update(step, "running", join(merged, progress)));
+      await update(step, "success", join(merged, built));
+    }
+    await finishFlowRun(run);
+  } catch (error) {
+    if (current) {
+      current.status = "error";
+      current.message = join(merged, safeMessage(error));
+    }
+    await finishFlowRun(run, safeMessage(error));
+  }
+}
+
+async function mergeFlowStep(projectId, { sourceBranch, targetBranch }) {
+  const comparison = await getBranchComparison(projectId, sourceBranch, targetBranch);
+  if (!normalizeCommitResponse(comparison).length) return "Không có commit mới, bỏ qua merge.";
+
+  const query = new URLSearchParams({ state: "opened", source_branch: sourceBranch, target_branch: targetBranch });
+  const [existing] = await gitlabSessionRequest(`/api/v4/projects/${encodeProjectId(projectId)}/merge_requests?${query}`);
+  const mergeRequest = existing ?? await createMergeRequest({
+    projectId,
+    sourceBranch,
+    targetBranch,
+    title: `UPDATE_merge branch ${sourceBranch} to ${targetBranch}`,
+  });
+  // Throws when GitLab reports conflict / not mergeable, which stops the flow.
+  let result = await mergeMergeRequest(projectId, mergeRequest.iid);
+  const deadline = Date.now() + MERGE_STATUS_TIMEOUT_MS;
+  while (result?.state !== "merged") {
+    if (result?.merge_error) throw new Error(`!${mergeRequest.iid} merge lỗi: ${result.merge_error}`);
+    if (Date.now() > deadline) throw new Error(`!${mergeRequest.iid} chưa merge xong sau 30 giây.`);
+    await sleep(MERGE_STATUS_POLL_MS);
+    result = await getMergeRequest(projectId, mergeRequest.iid);
+  }
+  return `Đã merge !${mergeRequest.iid}.`;
+}
+
+async function buildFlowStep(jobUrl, report) {
+  const { queueUrl } = await triggerBuild(jobUrl, "");
+  if (!queueUrl) throw new Error("Jenkins không trả về queue URL nên không theo dõi được build.");
+  const { jenkinsUrl } = await getSettings("jenkins");
+  const queueApiUrl = `${assertSameOrigin(new URL(queueUrl, jenkinsUrl).toString(), jenkinsUrl).replace(/\/+$/, "")}/api/json`;
+  let buildApiUrl = "";
+  let failures = 0;
+  const deadline = Date.now() + FLOW_BUILD_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await sleep(FLOW_BUILD_POLL_MS);
+    let data;
+    try {
+      data = await serviceSessionRequest("jenkins", buildApiUrl || queueApiUrl, { headers: { Accept: "application/json" } });
+      failures = 0;
+    } catch (error) {
+      // One failed poll (tab reload, network blip) must not abort a build that is still running.
+      failures += 1;
+      if (failures >= 3) throw error;
+      continue;
+    }
+    if (!buildApiUrl) {
+      if (data?.cancelled) throw new Error("Build đã bị hủy trong Jenkins queue.");
+      if (!data?.executable?.url) {
+        await report("Đang chờ trong Jenkins queue…");
+        continue;
+      }
+      buildApiUrl = `${assertSameOrigin(data.executable.url, jenkinsUrl).replace(/\/+$/, "")}/api/json?tree=number,result,building`;
+      await report(`Đang build #${data.executable.number}…`);
+      continue;
+    }
+    if (data?.building || !data?.result) continue;
+    if (data.result !== "SUCCESS") throw new Error(`Build #${data.number} kết thúc: ${data.result}.`);
+    return `Build #${data.number} SUCCESS.`;
+  }
+  throw new Error("Build chạy quá 60 phút, flow dừng theo dõi.");
 }
 
 async function serviceSessionRequest(service, url, options = {}) {

@@ -17,13 +17,29 @@ Chrome Extension (Manifest V3) giúp thao tác nhanh với GitLab và Jenkins:
 - hiển thị Stage View động theo pipeline của Jenkins job đang chọn và theo dõi realtime sau khi build;
 - trigger build thường hoặc build có parameters.
 - chặn gửi trùng thao tác tạo/merge/close merge request và Build now trong 3 giây.
+- tab **Flow**: lưu nhiều flow có tên, mỗi flow là chuỗi bước merge → build của một project, chạy tự động.
+
+## Flow
+
+Mỗi flow có tên, một project và danh sách bước. Dùng **Flow mới** để tạo thêm, chọn trong **Flow đã lưu** để chuyển, **Xóa flow** (bấm 2 lần) để xóa. Mọi thay đổi được lưu ngay.
+
+Mỗi bước gồm source branch, target branch và Jenkins job. Để trống cả hai branch nếu bước đó chỉ build (ví dụ build dev trước rồi mới merge lên uat). **Thêm bước** tự điền source = target của bước trước.
+
+Khi chạy, extension xử lý lần lượt từng bước trong service worker nên có thể đóng popup. Mỗi lần chỉ chạy một flow:
+
+1. Nếu source không có commit mới so với target: bỏ qua merge nhưng vẫn build.
+2. Dùng lại merge request đang mở cùng source/target, nếu chưa có thì tạo mới với title `UPDATE_merge branch <source> to <target>`.
+3. Merge. Nếu GitLab báo conflict hoặc không merge được, flow dừng và báo lỗi.
+4. Nếu bước có job: trigger build, theo dõi qua Jenkins queue tới khi build kết thúc. Build khác `SUCCESS` cũng làm flow dừng.
+
+Tiến trình hiển thị ở tab Flow. Icon extension hiện badge `…` khi đang chạy, `OK` khi xong, `ERR` khi lỗi. Nếu extension hoặc trình duyệt khởi động lại giữa chừng, flow được đánh dấu bị gián đoạn và phải chạy lại.
 
 ## Chạy extension
 
 1. Mở `chrome://extensions`.
 2. Bật **Developer mode**.
 3. Chọn **Load unpacked** và trỏ tới thư mục này.
-4. Bấm icon Dev Flow Launcher và mở tab **Settings** nằm cạnh tab **Jenkins**.
+4. Bấm icon Dev Flow Launcher và mở tab **Settings**.
 5. Nhập đầy đủ GitLab/Jenkins login URL cùng tài khoản/mật khẩu rồi lưu cấu hình.
 6. Extension tự đăng nhập trong tab nền nếu session còn thiếu và tự tải lại dữ liệu.
 7. Bấm icon extension để tạo merge request hoặc chạy Jenkins build.

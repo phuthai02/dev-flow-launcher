@@ -2,6 +2,8 @@ export const STORAGE_KEY = "devFlowSettings";
 export const AUTH_KEY = "devFlowAuth";
 export const SYNC_KEY = "devFlowLastSync";
 export const UI_STATE_KEY = "devFlowUiState";
+export const FLOW_KEY = "devFlowFlows";
+export const FLOW_RUN_KEY = "devFlowFlowRun";
 
 export function normalizeBaseUrl(value) {
   const raw = String(value ?? "").trim();
@@ -131,6 +133,25 @@ export function assertMergeFlow(sourceBranch, targetBranch) {
   const targetIndex = MERGE_FLOW.indexOf(targetBranch);
   if (sourceIndex < 0 || targetIndex < 0 || targetIndex === sourceIndex + 1) return;
   throw new Error(`Không được merge vượt cấp. Lộ trình: ${MERGE_FLOW.join(" → ")}.`);
+}
+
+export function assertFlowSteps(steps) {
+  if (!Array.isArray(steps) || !steps.length) throw new Error("Flow cần ít nhất một bước.");
+  steps.forEach((step, index) => {
+    const label = `Bước ${index + 1}`;
+    if (!step?.sourceBranch && !step?.targetBranch) {
+      // Build-only step, e.g. build dev before promoting anything.
+      if (!step?.jobUrl) throw new Error(`${label}: chọn branch để merge hoặc job để build.`);
+      return;
+    }
+    if (!step.sourceBranch || !step.targetBranch) throw new Error(`${label}: cần chọn đủ source và target branch.`);
+    if (step.sourceBranch === step.targetBranch) throw new Error(`${label}: source và target branch phải khác nhau.`);
+    try {
+      assertMergeFlow(step.sourceBranch, step.targetBranch);
+    } catch (error) {
+      throw new Error(`${label}: ${error.message}`);
+    }
+  });
 }
 
 const MERGE_STATUS_PENDING = new Set([

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  assertFlowSteps,
   assertSameOrigin,
   createActionGuard,
   encodeProjectId,
@@ -147,4 +148,24 @@ test("requires users to enter both service login URLs", () => {
 
 test("reports malformed service URLs clearly", () => {
   assert.throws(() => serviceBaseFromLoginUrl("gitlab.example.com/users/sign_in", "gitlab"), /URL không hợp lệ/);
+});
+
+test("validates flow steps before running", () => {
+  assert.doesNotThrow(() => assertFlowSteps([
+    { sourceBranch: "thaidp", targetBranch: "pre-develop" },
+    { sourceBranch: "pre-develop", targetBranch: "develop" },
+    { sourceBranch: "develop", targetBranch: "uat" },
+  ]));
+  assert.doesNotThrow(() => assertFlowSteps([
+    { sourceBranch: "", targetBranch: "", jobUrl: "https://jenkins.test/job/dev/" },
+    { sourceBranch: "develop", targetBranch: "uat" },
+  ]));
+  assert.throws(() => assertFlowSteps([]), /ít nhất một bước/);
+  assert.throws(() => assertFlowSteps([{ sourceBranch: "", targetBranch: "" }]), /Bước 1: chọn branch.*hoặc job/);
+  assert.throws(() => assertFlowSteps([{ sourceBranch: "develop", targetBranch: "" }]), /Bước 1: cần chọn đủ/);
+  assert.throws(() => assertFlowSteps([{ sourceBranch: "develop", targetBranch: "develop" }]), /Bước 1: .*khác nhau/);
+  assert.throws(() => assertFlowSteps([
+    { sourceBranch: "thaidp", targetBranch: "pre-develop" },
+    { sourceBranch: "pre-develop", targetBranch: "uat" },
+  ]), /Bước 2: Không được merge vượt cấp/);
 });

@@ -25,6 +25,7 @@
       <nav class="tabs" role="tablist" aria-label="Dev Flow">
         <button class="tab active" data-tab="gitlab" role="tab" aria-selected="true" type="button">GitLab</button>
         <button class="tab" data-tab="jenkins" role="tab" aria-selected="false" type="button">Jenkins</button>
+        <button class="tab" data-tab="flow" role="tab" aria-selected="false" type="button">Flow</button>
         <button class="tab" data-tab="settings" role="tab" aria-selected="false" type="button">Settings</button>
       </nav>
 
@@ -112,6 +113,37 @@
           </div>
           <div id="stage-view-content" class="stage-view-content"></div>
         </section>
+      </section>
+
+      <section id="flow-panel" class="card grid tab-panel flow-panel hidden" role="tabpanel">
+        <div class="panel-heading">
+          <h2>Flow merge &amp; build</h2>
+          <p class="muted">Mỗi bước merge source → target rồi build Jenkins job. Để trống branch nếu bước đó chỉ build. Flow chạy nền và dừng ngay khi merge hoặc build lỗi.</p>
+        </div>
+        <div class="flow-toolbar">
+          <label>Flow đã lưu
+            <select id="flow-select"></select>
+          </label>
+          <button id="new-flow" class="btn secondary" type="button">Flow mới</button>
+          <button id="delete-flow" class="btn danger" type="button">Xóa flow</button>
+        </div>
+        <div class="grid two">
+          <label>Tên flow
+            <input id="flow-name" autocomplete="off" placeholder="Ví dụ: oneinsight lên prod" />
+          </label>
+          <label>Project
+            <div class="search-select">
+              <input id="flow-project" autocomplete="off" placeholder="Đang tải…" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="flow-project-options" disabled />
+              <div id="flow-project-options" class="search-options hidden" role="listbox"></div>
+            </div>
+          </label>
+        </div>
+        <div id="flow-steps" class="flow-steps"></div>
+        <div class="actions">
+          <button id="add-flow-step" class="btn secondary" type="button">Thêm bước</button>
+          <button id="run-flow" class="btn" type="button">Chạy flow</button>
+        </div>
+        <section id="flow-run" class="flow-run hidden" aria-live="polite"></section>
       </section>
 
       <section id="settings-panel" class="tab-panel hidden" role="tabpanel">
