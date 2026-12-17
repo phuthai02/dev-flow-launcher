@@ -26,6 +26,8 @@ const mergeRequestCommitCache = new Map();
 const AUTOMATIC_LOGIN_COOLDOWN_MS = 120_000;
 const MERGE_STATUS_POLL_MS = 1_500;
 const MERGE_STATUS_TIMEOUT_MS = 30_000;
+// GitLab can take minutes to compute mergeability on busy instances; a flow has no user waiting on a button.
+const FLOW_MERGE_STATUS_TIMEOUT_MS = 180_000;
 const FLOW_BUILD_POLL_MS = 5_000;
 const FLOW_BUILD_TIMEOUT_MS = 60 * 60_000;
 const FLOW_BADGES = { running: ["…", "#4854c7"], success: ["OK", "#1f9d63"], error: ["ERR", "#b42318"] };
@@ -734,8 +736,8 @@ async function getMergeRequest(projectId, mergeRequestIid) {
   return gitlabRequest(mergeRequestPath(projectId, mergeRequestIid));
 }
 
-async function waitForMergeStatus(projectId, mergeRequestIid) {
-  const deadline = Date.now() + MERGE_STATUS_TIMEOUT_MS;
+async function waitForMergeStatus(projectId, mergeRequestIid, timeoutMs = MERGE_STATUS_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
   let mergeRequest = await getMergeRequest(projectId, mergeRequestIid);
   while (mergeRequestStatus(mergeRequest).pending && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, MERGE_STATUS_POLL_MS));
@@ -744,11 +746,11 @@ async function waitForMergeStatus(projectId, mergeRequestIid) {
   return mergeRequest;
 }
 
-async function mergeMergeRequest(projectId, mergeRequestIid) {
+async function mergeMergeRequest(projectId, mergeRequestIid, timeoutMs = MERGE_STATUS_TIMEOUT_MS) {
   if (!projectId || !mergeRequestIid) throw new Error("Thiếu merge request cần merge.");
   const actionKey = `merge-mr:${projectId}:${mergeRequestIid}`;
   return runActionOnce(actionKey, 3_000, "Merge request này đang được merge.", async () => {
-    const mergeRequest = await waitForMergeStatus(projectId, mergeRequestIid);
+    const mergeRequest = await waitForMergeStatus(projectId, mergeRequestIid, timeoutMs);
     const status = mergeRequestStatus(mergeRequest);
     if (!status.canMerge) throw new Error(`!${mergeRequestIid} chưa merge được: ${status.label}`);
     return gitlabSessionRequest(`${mergeRequestPath(projectId, mergeRequestIid)}/merge`, {
@@ -958,7 +960,13 @@ async function mergeFlowStep(projectId, step) {
   const comparison = await getBranchComparison(projectId, sourceBranch, targetBranch);
   if (!normalizeCommitResponse(comparison).length) return "Không có commit mới, bỏ qua merge.";
 
-  const query = new URLSearchParams({ state: "opened", source_branch: sourceBranch, target_branch: targetBranch });
+  // with_merge_status_recheck: a reused MR can sit at "unchecked" until something asks GitLab to recheck it.
+  const query = new URLSearchParams({
+    state: "opened",
+    source_branch: sourceBranch,
+    target_branch: targetBranch,
+    with_merge_status_recheck: "true",
+  });
   const [existing] = await gitlabSessionRequest(`/api/v4/projects/${encodeProjectId(projectId)}/merge_requests?${query}`);
   const mergeRequest = existing ?? await createMergeRequest({
     projectId,
@@ -968,7 +976,7 @@ async function mergeFlowStep(projectId, step) {
   });
   step.mergeRequestUrl = mergeRequest.web_url ?? "";
   // Throws when GitLab reports conflict / not mergeable, which stops the flow.
-  let result = await mergeMergeRequest(projectId, mergeRequest.iid);
+  let result = await mergeMergeRequest(projectId, mergeRequest.iid, FLOW_MERGE_STATUS_TIMEOUT_MS);
   const deadline = Date.now() + MERGE_STATUS_TIMEOUT_MS;
   while (result?.state !== "merged") {
     if (result?.merge_error) throw new Error(`!${mergeRequest.iid} merge lỗi: ${result.merge_error}`);

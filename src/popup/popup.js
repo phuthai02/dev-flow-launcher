@@ -823,7 +823,8 @@ function flowStepRun(flow, step, index) {
 
 function createFlowStage(flow, step, index) {
   const ran = flowStepRun(flow, step, index);
-  const item = flowElement("li", `flow-stage ${ran?.status ?? "pending"}`);
+  // idle = not part of the last run of this flow (or edited since).
+  const item = flowElement("li", `flow-stage ${ran?.status ?? "idle"}`);
   const body = flowElement("div", "flow-stage-body");
   const title = flowElement("strong", "flow-stage-title", describeFlowStep(step));
   if (step.job) title.title = step.job;

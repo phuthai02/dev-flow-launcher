@@ -32,7 +32,7 @@ Khi chạy, extension xử lý lần lượt từng bước trong service worker
 3. Merge. Nếu GitLab báo conflict hoặc không merge được, flow dừng và báo lỗi.
 4. Nếu bước có job: trigger build, theo dõi qua Jenkins queue tới khi build kết thúc. Build khác `SUCCESS` cũng làm flow dừng.
 
-Tiến trình hiển thị ngay trên các bước của flow: chưa chạy màu xám, đang chạy xanh da trời, thành công xanh lá, lỗi đỏ kèm dòng báo lỗi. Bước lỗi khi merge có nút **Mở merge request**, lỗi khi build có nút **Mở Jenkins**. Mỗi flow hiện kết quả của lần chạy gần nhất; bước nào bị sửa sau lần chạy đó quay về màu mặc định. Icon extension hiện badge `…` khi đang chạy, `OK` khi xong, `ERR` khi lỗi. Nếu extension hoặc trình duyệt khởi động lại giữa chừng, flow được đánh dấu bị gián đoạn và phải chạy lại.
+Tiến trình hiển thị ngay trên các bước của flow: mặc định xanh da trời; khi chạy, bước chưa tới màu xám, bước đang chạy màu vàng, thành công xanh lá, lỗi đỏ kèm dòng báo lỗi. Bước lỗi khi merge có nút **Mở merge request**, lỗi khi build có nút **Mở Jenkins**. Mỗi flow hiện kết quả của lần chạy gần nhất; bước nào bị sửa sau lần chạy đó quay về màu mặc định. Icon extension hiện badge `…` khi đang chạy, `OK` khi xong, `ERR` khi lỗi. Nếu extension hoặc trình duyệt khởi động lại giữa chừng, flow được đánh dấu bị gián đoạn và phải chạy lại.
 
 ## Chạy extension
 
